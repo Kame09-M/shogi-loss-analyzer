@@ -91,13 +91,15 @@ class Analysis:
 
 def analyze_game(game: Game, engine: USIEngine, byoyomi_ms: int = 1000,
                  nodes: int | None = None, scale: float = DEFAULT_WINRATE_SCALE,
-                 progress: bool = True) -> Analysis:
+                 progress: bool = True, on_progress=None) -> Analysis:
     board = cshogi.Board(game.start_sfen)
     positions: list[PositionEval] = []
     n = len(game.moves)
     for ply in range(n + 1):
         if progress:
             print(f"\r解析中 {ply}/{n}", end="", file=sys.stderr, flush=True)
+        if on_progress:
+            on_progress(ply, n)
         if board.is_game_over():
             positions.append(PositionEval(ply, board.turn, Score(mate=-1).to_dict(), None, [], True))
         else:

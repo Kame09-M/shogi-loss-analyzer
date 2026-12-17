@@ -252,3 +252,11 @@ def _move_card(game: Game, analysis: Analysis, mv, ex: MoveExplanation, flip: bo
             f'<div>実戦: <span class="played">{esc(ex.played_ja)}</span>'
             f'{"　消費 " + str(mv.time) + "秒" if mv.time is not None else ""}</div>{best}'
             f'<ul>{reasons}</ul>{refute}</div></div>')
+
+
+def render_report_fragment(game: Game, analysis: Analysis, my_side: int | None, top_n: int = 3) -> str:
+    """アプリ画面の下に埋め込む用に、レポートの「まとめ」以降だけを返す。"""
+    full = render_report(game, analysis, my_side, top_n)
+    start = full.index("<h2>まとめ</h2>")
+    end = full.rindex("</body>")
+    return full[start:end]
