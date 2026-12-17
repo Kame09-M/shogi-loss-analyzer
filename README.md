@@ -20,9 +20,15 @@
 
 ### 1. Python の環境
 
+Mac 標準の Python 3.9 では cshogi のインストールに失敗することがあります。Homebrew の Python 3.12 などを使ってください。
+
+```sh
+brew install python@3.12
+```
+
 ```sh
 cd shogi-loss-analyzer
-python3 -m venv .venv
+python3.12 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
 ```
