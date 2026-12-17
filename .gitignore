@@ -5,3 +5,4 @@ __pycache__/
 games/
 *.html
 *.json
+!shogi_analyzer/static/*.html

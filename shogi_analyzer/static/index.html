@@ -1,0 +1,374 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>将棋 敗因解析</title>
+<style>
+/*REPORT_CSS*/
+body{max-width:none;margin:0;padding:0;background:#f6f7f9}
+header{background:#1b2a41;color:#fff;padding:10px 20px;display:flex;align-items:center;gap:16px}
+header h1{font-size:18px;margin:0;flex:1}
+header .eng{font-size:12px;opacity:.8}
+header button{background:#fff;color:#1b2a41;border:0;border-radius:6px;padding:6px 12px;font-weight:600;cursor:pointer}
+main{max-width:1240px;margin:0 auto;padding:16px 20px}
+.panel{background:#fff;border:1px solid #e3e6ea;border-radius:10px;padding:16px}
+#input textarea{width:100%;height:260px;font-family:monospace;font-size:13px;box-sizing:border-box;border:1px solid #ccc;border-radius:6px;padding:8px}
+.row{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-top:10px}
+.row input,.row select{padding:6px 8px;border:1px solid #ccc;border-radius:6px;font-size:14px}
+.primary{background:#1c7ed6;color:#fff;border:0;border-radius:6px;padding:8px 22px;font-size:15px;font-weight:600;cursor:pointer}
+.primary:disabled{background:#9bbbe0;cursor:default}
+.error{color:#c92a2a;font-weight:600}
+.progress{height:8px;background:#e9ecef;border-radius:4px;overflow:hidden;width:320px}
+.progress div{height:100%;background:#1c7ed6;width:0;transition:width .3s}
+.hist{list-style:none;padding:0;margin:0}
+.hist li{padding:6px 4px;border-bottom:1px solid #eee;cursor:pointer;font-size:14px}
+.hist li:hover{background:#f1f3f5}
+.win{color:#2b8a3e;font-weight:600}.lose{color:#c92a2a;font-weight:600}
+#view .top{display:grid;grid-template-columns:auto 1fr;gap:16px;align-items:start}
+@media (max-width:980px){#view .top{grid-template-columns:1fr}}
+.nav{display:flex;gap:6px;justify-content:center;margin:8px 0}
+.nav button{border:1px solid #ccc;background:#fff;border-radius:6px;padding:4px 12px;cursor:pointer;font-size:15px}
+.mode{display:flex;gap:0;justify-content:center;margin-bottom:6px}
+.mode button{border:1px solid #1c7ed6;background:#fff;color:#1c7ed6;padding:3px 10px;font-size:12px;cursor:pointer}
+.mode button:first-child{border-radius:6px 0 0 6px}.mode button:last-child{border-radius:0 6px 6px 0}
+.mode button.on{background:#1c7ed6;color:#fff}
+#kifulist{height:220px;overflow-y:auto;border:1px solid #eee;border-radius:6px;font-size:13px}
+#kifulist div{padding:2px 8px;cursor:pointer;display:flex;gap:6px}
+#kifulist div.cur{background:#d0ebff}
+#kifulist div:hover{background:#f1f3f5}
+#kifulist .n{width:2.5em;text-align:right;color:#888}
+.headline{margin-bottom:12px}
+#movepanel h3{margin:0 0 6px;font-size:17px}
+#movepanel .wr{font-size:14px;color:#444}
+.chips{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0}
+.chip{border-radius:14px;padding:2px 10px;font-size:12px;color:#fff;cursor:pointer;border:0}
+.graphbox{margin-top:12px}
+.graph{cursor:pointer}
+#report{margin-top:24px}
+.board text{user-select:none}
+.muted{color:#888;font-size:13px}
+</style>
+</head>
+<body>
+<header>
+  <h1>将棋 敗因解析</h1>
+  <span class="eng" id="enginfo"></span>
+  <button id="btnNew" style="display:none">新しい棋譜を解析</button>
+</header>
+<main>
+
+<!-- 入力画面 -->
+<section id="input">
+  <div class="panel">
+    <b>棋譜を貼り付けてください</b>（将棋ウォーズの「棋譜コピー」のKIF、CSA、USI形式）
+    <textarea id="kifu" placeholder="開始日時：...&#10;先手：...&#10;後手：...&#10;手数----指手---------消費時間--&#10;1 ７六歩(77)   ( 0:01/00:00:01)&#10;..."></textarea>
+    <div class="row">
+      <label>自分の名前 <input id="me" placeholder="将棋ウォーズのユーザー名" size="20"></label>
+      <label>1手あたりの読み
+        <select id="think">
+          <option value="500">0.5秒（速い）</option>
+          <option value="1000" selected>1秒</option>
+          <option value="3000">3秒（じっくり）</option>
+        </select>
+      </label>
+      <button class="primary" id="btnAnalyze">解析する</button>
+    </div>
+    <div class="row" id="progressRow" style="display:none">
+      <div class="progress"><div id="bar"></div></div><span id="ptext"></span>
+    </div>
+    <div class="row error" id="err"></div>
+  </div>
+  <div class="panel" style="margin-top:16px">
+    <b>これまでの解析</b> <span class="muted" id="histdir"></span>
+    <ul class="hist" id="hist"></ul>
+  </div>
+</section>
+
+<!-- 解析画面 -->
+<section id="view" style="display:none">
+  <div class="top">
+    <div class="panel" id="left">
+      <div class="mode"><button id="modeAfter" class="on">指した後の局面</button><button id="modeBefore">指す前（実戦と最善を比較）</button></div>
+      <div id="board"></div>
+      <div class="nav">
+        <button data-d="-999">|◀</button><button data-d="-1">◀</button>
+        <button data-d="1">▶</button><button data-d="999">▶|</button>
+      </div>
+      <div id="kifulist"></div>
+    </div>
+    <div class="panel" id="right">
+      <div class="headline" id="headline"></div>
+      <div id="movepanel"></div>
+      <div class="chips" id="chips"></div>
+      <div class="graphbox"><div class="muted" id="graphtitle"></div><div id="graph"></div></div>
+    </div>
+  </div>
+  <div class="panel" id="report"></div>
+</section>
+
+</main>
+<script>
+const $ = s => document.querySelector(s);
+const KANJI = {P:"歩",L:"香",N:"桂",S:"銀",G:"金",B:"角",R:"飛",K:"玉","+P":"と","+L":"杏","+N":"圭","+S":"全","+B":"馬","+R":"龍"};
+const HAND_ORDER = ["R","B","G","S","N","L","P"];
+const LABEL_COLOR = {"疑問手":"#e0a800","悪手":"#e8590c","大悪手":"#c92a2a"};
+const FILE_JA = "１２３４５６７８９", RANK_JA = "一二三四五六七八九";
+let V = null, ply = 0, mode = "after";
+
+// ---------------------------------------------------------------- 起動
+async function init(){
+  const st = await (await fetch("/api/status")).json();
+  $("#enginfo").textContent = st.engine ? `エンジン: ${st.engine_kind}` : "エンジンが見つかりません";
+  $("#histdir").textContent = `（保存先: ${st.history_dir}）`;
+  $("#me").value = localStorage.getItem("me") || "";
+  loadHistory();
+}
+async function loadHistory(){
+  const list = await (await fetch("/api/history")).json();
+  const ul = $("#hist"); ul.innerHTML = "";
+  if (!list.length){ ul.innerHTML = '<li class="muted">まだありません</li>'; return; }
+  for (const h of list){
+    const li = document.createElement("li");
+    let res = "";
+    if (h.my_side !== null && h.winner !== null) res = h.winner === h.my_side ? '<span class="win">勝ち</span>' : '<span class="lose">負け</span>';
+    li.innerHTML = `${esc(h.started || h.analyzed)}　▲${esc(h.names[0]||"")} vs △${esc(h.names[1]||"")}　${h.moves}手　${res}`;
+    li.onclick = () => openResult(h.id);
+    ul.appendChild(li);
+  }
+}
+function esc(s){ return String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c])); }
+
+$("#btnAnalyze").onclick = async () => {
+  $("#err").textContent = "";
+  const me = $("#me").value.trim(); localStorage.setItem("me", me);
+  const r = await fetch("/api/analyze", {method:"POST", headers:{"Content-Type":"application/json"},
+    body: JSON.stringify({kifu: $("#kifu").value, me, think_ms: +$("#think").value})});
+  const d = await r.json();
+  if (!r.ok){ $("#err").textContent = d.error; return; }
+  $("#btnAnalyze").disabled = true; $("#progressRow").style.display = "flex";
+  poll(d.job);
+};
+async function poll(id){
+  const j = await (await fetch(`/api/job/${id}`)).json();
+  if (j.total){ $("#bar").style.width = (100*j.done/j.total)+"%"; $("#ptext").textContent = `解析中 ${j.done}/${j.total - 1}手`; }
+  else $("#ptext").textContent = "エンジン起動中…";
+  if (j.status === "done"){ $("#btnAnalyze").disabled = false; $("#progressRow").style.display="none"; loadHistory(); openResult(j.result_id); return; }
+  if (j.status === "error"){ $("#btnAnalyze").disabled = false; $("#progressRow").style.display="none"; $("#err").textContent = j.error; return; }
+  setTimeout(() => poll(id), 500);
+}
+$("#btnNew").onclick = () => { $("#view").style.display="none"; $("#input").style.display="block"; $("#btnNew").style.display="none"; $("#kifu").value=""; history.replaceState(null,"","/"); };
+
+async function openResult(id){
+  const r = await fetch(`/api/result/${id}`);
+  const d = await r.json();
+  if (!r.ok){ alert(d.error); return; }
+  V = d;
+  $("#input").style.display = "none"; $("#view").style.display = "block"; $("#btnNew").style.display = "inline-block";
+  history.replaceState(null, "", "#" + id);
+  $("#headline").innerHTML = `<div style="font-size:13px;color:#666;margin-bottom:4px">▲${esc(V.names[0])} vs △${esc(V.names[1])}${resultText()}</div>${esc(V.summary.headline)}`;
+  $("#report").innerHTML = V.report_html;
+  // レポート内の「◯手目」リンクは盤面を動かす
+  $("#report").querySelectorAll('a[href^="#ply-"], a[href^="#row-"]').forEach(a => {
+    a.onclick = e => { e.preventDefault(); const p = +a.getAttribute("href").split("-")[1]; select(p, "before"); window.scrollTo({top:0,behavior:"smooth"}); };
+  });
+  $("#report").querySelectorAll(".card").forEach(c => { c.style.cursor = "pointer"; c.onclick = () => { select(+c.id.split("-")[1], "before"); window.scrollTo({top:0,behavior:"smooth"}); }; });
+  buildKifuList(); buildChips();
+  const first = V.summary.worst.length ? V.summary.worst[0] : 0;
+  select(first, first ? "before" : "after");
+}
+function resultText(){
+  if (V.winner === null) return V.result_text ? "　" + esc(V.result_text) : "";
+  let s = `　${["先手","後手"][V.winner]}の勝ち`;
+  if (V.my_side !== null) s += V.winner === V.my_side ? '（<span class="win">あなたの勝ち</span>）' : '（<span class="lose">あなたの負け</span>）';
+  return s;
+}
+
+// ---------------------------------------------------------------- 棋譜リスト・チップ
+function buildKifuList(){
+  const box = $("#kifulist"); box.innerHTML = "";
+  const d0 = document.createElement("div"); d0.innerHTML = '<span class="n">0</span>開始局面'; d0.onclick = () => select(0, "after"); box.appendChild(d0);
+  for (const m of V.moves){
+    const d = document.createElement("div");
+    const tag = m.label ? `<span class="tag" style="background:${LABEL_COLOR[m.label]}">${m.label}</span>` : "";
+    d.innerHTML = `<span class="n">${m.ply}</span><span>${esc(m.ja)}</span>${tag}`;
+    d.onclick = () => select(m.ply, mode);
+    box.appendChild(d);
+  }
+}
+function buildChips(){
+  const box = $("#chips"); box.innerHTML = "";
+  const mine = V.moves.filter(m => m.label && (V.my_side === null || m.side === V.my_side));
+  if (!mine.length) return;
+  box.insertAdjacentHTML("beforeend", '<span class="muted">悪い手へ移動:</span>');
+  for (const m of mine){
+    const b = document.createElement("button"); b.className = "chip"; b.style.background = LABEL_COLOR[m.label];
+    b.textContent = `${m.ply}手目 ${m.label}`; b.onclick = () => select(m.ply, "before"); box.appendChild(b);
+  }
+}
+
+// ---------------------------------------------------------------- 選択・描画
+function select(p, m){
+  ply = Math.max(0, Math.min(V.moves.length, p));
+  if (m) mode = m;
+  if (ply === 0) mode = "after";
+  $("#modeAfter").classList.toggle("on", mode === "after");
+  $("#modeBefore").classList.toggle("on", mode === "before");
+  drawBoard(); drawPanel(); drawGraph();
+  const rows = $("#kifulist").children;
+  for (const r of rows) r.classList.remove("cur");
+  if (rows[ply]){ rows[ply].classList.add("cur"); rows[ply].scrollIntoView({block:"nearest"}); }
+}
+$("#modeAfter").onclick = () => select(ply, "after");
+$("#modeBefore").onclick = () => select(ply, "before");
+document.querySelectorAll(".nav button").forEach(b => b.onclick = () => select(ply + (+b.dataset.d)));
+document.addEventListener("keydown", e => {
+  if (!V || $("#view").style.display === "none" || e.target.tagName === "TEXTAREA" || e.target.tagName === "INPUT") return;
+  if (e.key === "ArrowLeft"){ select(ply - 1); e.preventDefault(); }
+  if (e.key === "ArrowRight"){ select(ply + 1); e.preventDefault(); }
+});
+
+function drawPanel(){
+  const el = $("#movepanel");
+  if (ply === 0){
+    const p = V.positions[0];
+    el.innerHTML = `<h3>開始局面</h3><div>この局面の最善手: <span class="best">${esc(p.best_ja||"-")}</span></div>`;
+    return;
+  }
+  const m = V.moves[ply-1], mark = m.side === 0 ? "▲" : "△";
+  const who = V.my_side === null ? "" : (m.side === V.my_side ? "（あなた）" : "（相手）");
+  const tag = m.label ? `<span class="tag" style="background:${LABEL_COLOR[m.label]}">${m.label}</span>` : "";
+  let h = `<h3>${tag}${m.ply}手目 <span class="played">${esc(m.ja)}</span> <span class="muted">${who} ${m.phase}${m.time!=null ? "　消費"+m.time+"秒" : ""}</span></h3>`;
+  h += `<div class="wr">${mark}側の勝率 ${pct(m.before)} → <b>${pct(m.after)}</b>${m.loss >= 0.005 ? `（-${Math.round(m.loss*100)}%）` : ""}</div>`;
+  if (m.usi === m.best) h += `<p>最善手です。</p>`;
+  else if (m.best_ja){
+    h += `<div style="margin-top:6px">最善手: <span class="best">${esc(m.best_ja)}</span></div>`;
+    h += `<div class="line">最善の読み筋: ${esc(V.positions[ply-1].pv_ja)}</div>`;
+  }
+  if (m.reasons) h += `<ul>${m.reasons.map(r => `<li>${esc(r)}</li>`).join("")}</ul>`;
+  if (m.refutation_ja) h += `<div class="line">実戦の手の後の相手の最善手順: ${esc(m.refutation_ja)}</div>`;
+  else if (!m.label && m.usi !== m.best) h += `<p class="muted">大きな問題はない手です。</p>`;
+  const next = V.positions[ply];
+  if (ply < V.moves.length && next.best_ja) h += `<div class="muted" style="margin-top:8px">次の局面の最善手: ${esc(next.best_ja)}</div>`;
+  el.innerHTML = h;
+}
+const pct = x => Math.round(x*100) + "%";
+
+// sfen を盤面データに
+function parseSfen(sfen){
+  const [b, turn, hands] = sfen.split(" ");
+  const sq = {}; // key "f,r" (f:1-9, r:1-9)
+  b.split("/").forEach((row, ri) => {
+    let f = 9, promo = false;
+    for (const c of row){
+      if (c === "+"){ promo = true; continue; }
+      if (/\d/.test(c)){ f -= +c; continue; }
+      const up = c.toUpperCase();
+      sq[`${f},${ri+1}`] = {p: (promo ? "+" : "") + up, gote: c !== up};
+      f--; promo = false;
+    }
+  });
+  const hand = [{}, {}];
+  if (hands !== "-"){
+    let n = "";
+    for (const c of hands){
+      if (/\d/.test(c)){ n += c; continue; }
+      const up = c.toUpperCase(); hand[c === up ? 0 : 1][up] = n ? +n : 1; n = "";
+    }
+  }
+  return {sq, turn, hand};
+}
+function usiSquares(u){
+  if (!u) return null;
+  const rank = ch => ch.charCodeAt(0) - 96;
+  if (u[1] === "*") return {drop: true, to: [+u[2], rank(u[3])]};
+  return {from: [+u[0], rank(u[1])], to: [+u[2], rank(u[3])]};
+}
+
+function drawBoard(){
+  const flip = V.my_side === 1;
+  let posIdx, played = null, best = null;
+  if (mode === "before" && ply > 0){ posIdx = ply - 1; played = V.moves[ply-1].usi; best = V.moves[ply-1].best; if (best === played) best = null; }
+  else { posIdx = ply; played = ply > 0 ? V.moves[ply-1].usi : null; }
+  const B = parseSfen(V.positions[posIdx].sfen);
+  const cell = 46, px = 30, pt = 40, size = cell*9, W = size + px*2, H = size + pt*2;
+  const xy = (f, r) => flip ? [px + (f-1)*cell, pt + (9-r)*cell] : [px + (9-f)*cell, pt + (r-1)*cell];
+  let s = `<svg class="board" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" font-family="serif">`;
+  s += `<defs>${["e03131","1c7ed6"].map(c => `<marker id="a${c}" markerWidth="4" markerHeight="4" refX="2" refY="2" orient="auto"><path d="M0,0 L4,2 L0,4 z" fill="#${c}"/></marker>`).join("")}</defs>`;
+  s += `<rect x="${px}" y="${pt}" width="${size}" height="${size}" fill="#f3d9a4" stroke="#333"/>`;
+  const arrows = [];
+  const mark = (u, color) => {
+    const m = usiSquares(u); if (!m) return;
+    const [tx, ty] = xy(...m.to);
+    s += `<rect x="${tx}" y="${ty}" width="${cell}" height="${cell}" fill="${color}" fill-opacity="0.32"/>`;
+    if (!m.drop){
+      const [fx, fy] = xy(...m.from);
+      s += `<rect x="${fx}" y="${fy}" width="${cell}" height="${cell}" fill="${color}" fill-opacity="0.14"/>`;
+      if (mode === "before") arrows.push([fx+cell/2, fy+cell/2, tx+cell/2, ty+cell/2, color]);
+    }
+  };
+  if (best) mark(best, "#1c7ed6");
+  if (played) mark(played, "#e03131");
+  for (let i = 1; i < 9; i++){
+    s += `<line x1="${px+i*cell}" y1="${pt}" x2="${px+i*cell}" y2="${pt+size}" stroke="#333" stroke-width="0.6"/>`;
+    s += `<line x1="${px}" y1="${pt+i*cell}" x2="${px+size}" y2="${pt+i*cell}" stroke="#333" stroke-width="0.6"/>`;
+  }
+  for (let c = 0; c < 9; c++){ const f = flip ? c+1 : 9-c; s += `<text x="${px+c*cell+cell/2}" y="${pt-5}" font-size="12" text-anchor="middle">${FILE_JA[f-1]}</text>`; }
+  for (let r = 0; r < 9; r++){ const rr = flip ? 9-r : r+1; s += `<text x="${px+size+5}" y="${pt+r*cell+cell/2+4}" font-size="12">${RANK_JA[rr-1]}</text>`; }
+  for (const [k, v] of Object.entries(B.sq)){
+    const [f, r] = k.split(",").map(Number); const [x, y] = xy(f, r);
+    const cx = x + cell/2, cy = y + cell/2, rot = v.gote !== flip;
+    const color = v.p[0] === "+" ? "#b00" : "#111";
+    s += `<text x="${cx}" y="${cy + cell*0.28}" font-size="${cell*0.72}" text-anchor="middle" fill="${color}"${rot ? ` transform="rotate(180 ${cx} ${cy})"` : ""}>${KANJI[v.p]}</text>`;
+  }
+  for (const [x1, y1, x2, y2, c] of arrows)
+    s += `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${c}" stroke-width="5" stroke-opacity="0.75" marker-end="url(#a${c.slice(1)})"/>`;
+  const handText = side => (side === 0 ? "▲先手" : "△後手") + "の持駒：" +
+    (HAND_ORDER.filter(p => B.hand[side][p]).map(p => KANJI[p] + (B.hand[side][p] > 1 ? B.hand[side][p] : "")).join(" ") || "なし");
+  const [bottom, top] = flip ? [1, 0] : [0, 1];
+  s += `<text x="${px}" y="${pt-22}" font-size="14">${esc(handText(top))}</text>`;
+  s += `<text x="${px}" y="${pt+size+26}" font-size="14">${esc(handText(bottom))}</text>`;
+  s += "</svg>";
+  let cap = mode === "before" && ply > 0
+    ? `<div class="muted" style="text-align:center">${ply-1}手目までの局面　<span class="played">赤=実戦</span>${best ? '　<span class="best">青=最善手</span>' : ""}</div>`
+    : `<div class="muted" style="text-align:center">${ply}手目まで</div>`;
+  $("#board").innerHTML = s + cap;
+}
+
+function drawGraph(){
+  const view = V.my_side === null ? 0 : V.my_side;
+  const ws = V.positions.map(p => view === 0 ? p.sente_winrate : 1 - p.sente_winrate);
+  $("#graphtitle").textContent = `勝率グラフ（${V.my_side === null ? "先手" : "あなた"}から見た勝率）　クリックでその手へ移動`;
+  const n = Math.max(1, ws.length - 1), W = 640, H = 220, L = 36, R = 8, T = 8, Bm = 22, pw = W-L-R, ph = H-T-Bm;
+  const X = i => L + pw*i/n, Y = w => T + ph*(1-w);
+  let s = `<svg class="graph" id="gsvg" viewBox="0 0 ${W} ${H}" width="100%">`;
+  for (const p of [0, .25, .5, .75, 1]){
+    s += `<line x1="${L}" y1="${Y(p)}" x2="${W-R}" y2="${Y(p)}" stroke="${p === .5 ? "#888" : "#e5e5e5"}"/>`;
+    s += `<text x="${L-4}" y="${Y(p)+4}" font-size="10" text-anchor="end">${p*100}%</text>`;
+  }
+  for (let i = 0; i <= n; i += 10) s += `<text x="${X(i)}" y="${H-6}" font-size="10" text-anchor="middle">${i}</text>`;
+  const pts = ws.map((w, i) => `${X(i).toFixed(1)},${Y(w).toFixed(1)}`).join(" ");
+  s += `<polygon points="${X(0)},${Y(0)} ${pts} ${X(ws.length-1)},${Y(0)}" fill="#4dabf7" fill-opacity="0.18"/>`;
+  s += `<polyline points="${pts}" fill="none" stroke="#1c7ed6" stroke-width="2"/>`;
+  s += `<line x1="${X(ply)}" y1="${T}" x2="${X(ply)}" y2="${T+ph}" stroke="#e03131" stroke-width="1.5"/>`;
+  for (const m of V.moves){
+    if (!m.label || (V.my_side !== null && m.side !== V.my_side)) continue;
+    const r = {"疑問手":3.5,"悪手":5,"大悪手":6.5}[m.label];
+    s += `<circle cx="${X(m.ply)}" cy="${Y(ws[m.ply])}" r="${r}" fill="${LABEL_COLOR[m.label]}"><title>${m.ply}手目 ${m.label}</title></circle>`;
+  }
+  s += `<circle cx="${X(ply)}" cy="${Y(ws[ply])}" r="4" fill="#fff" stroke="#e03131" stroke-width="2"/>`;
+  s += "</svg>";
+  $("#graph").innerHTML = s;
+  $("#gsvg").onclick = e => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    const x = (e.clientX - rect.left) * W / rect.width;
+    const p = Math.round((x - L) / pw * n);
+    const m = V.moves[p-1];
+    select(p, m && m.label ? "before" : "after");
+  };
+}
+
+init();
+if (location.hash.length > 1) openResult(location.hash.slice(1));
+</script>
+</body>
+</html>

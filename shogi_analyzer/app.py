@@ -147,7 +147,10 @@ class AppState:
         if m:
             stamp = f"{m[1]}-{m[2]}-{m[3]}_{m[4]}{m[5]}"
         opp = game.names[1 - my_side] if my_side is not None else game.names[1]
-        rid = re.sub(r"[^\w\-]", "_", f"{stamp}_{(opp or 'game').split()[0]}")
+        base = re.sub(r"[^\w\-]", "_", f"{stamp}_{(opp or 'game').split()[0]}")
+        rid, n = base, 2
+        while (self.history / f"{rid}.meta.json").exists():  # 同じ対局を解析し直しても上書きしない
+            rid, n = f"{base}_{n}", n + 1
         (self.history / f"{rid}.kif").write_text(kifu_text, encoding="utf-8")
         (self.history / f"{rid}.json").write_text(analysis.to_json(), encoding="utf-8")
         meta = {
@@ -276,7 +279,7 @@ class Handler(BaseHTTPRequestHandler):
 def serve(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="shogi_analyzer.app", description="将棋の敗因解析アプリを起動します")
     ap.add_argument("--engine", help="USIエンジンの実行ファイル")
-    ap.add_argument("--port", type=int, default=8765)
+    ap.add_argument("--port", type=int, default=8770)
     ap.add_argument("--threads", type=int, default=4)
     ap.add_argument("--hash", type=int, default=256)
     ap.add_argument("--history", default=str(DEFAULT_HISTORY), help="解析結果を保存するフォルダ")
